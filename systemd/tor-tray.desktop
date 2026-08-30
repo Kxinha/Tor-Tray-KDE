@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Tor Tray
+GenericName=Tor controller
+Comment=Control the Tor service from the system tray
+Exec=/usr/bin/tor-tray
+Icon=tor-tray
+Terminal=false
+Categories=Network;Utility;
+Keywords=tor;proxy;privacy;tray;socks;
+X-GNOME-UsesNotifications=true
