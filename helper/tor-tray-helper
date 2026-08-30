@@ -24,8 +24,13 @@ SERVICE = "tor"
 BEGIN = "# >>> tor-tray managed (edit via the tray) >>>"
 END = "# <<< tor-tray managed <<<"
 
-MANAGED_KEYS = ("ExitNodes", "ExcludeExitNodes", "StrictNodes",
-                "MaxCircuitDirtiness", "CircuitStreamTimeout")
+MANAGED_KEYS = ("ExitNodes", "EntryNodes", "ExcludeExitNodes", "ExcludeNodes",
+                "StrictNodes", "MaxCircuitDirtiness", "CircuitStreamTimeout",
+                "ClientUseIPv6")
+
+NODE_KEYS = ("ExitNodes", "EntryNodes", "ExcludeExitNodes", "ExcludeNodes")
+FLAG_KEYS = ("StrictNodes", "ClientUseIPv6")
+NUM_KEYS = ("MaxCircuitDirtiness", "CircuitStreamTimeout")
 
 NODE_RE = re.compile(r"^[0-9A-Za-z$,{}\. :/*_-]*$")
 
@@ -37,13 +42,13 @@ def die(msg: str, code: int = 1):
 
 def sanitize(key: str, val: str) -> str:
     val = val.replace("\n", " ").replace("\r", " ").strip()
-    if key in ("ExitNodes", "ExcludeExitNodes"):
+    if key in NODE_KEYS:
         if not NODE_RE.match(val):
             die(f"invalid value for {key}")
         return val
-    if key == "StrictNodes":
+    if key in FLAG_KEYS:
         return "1" if val == "1" else "0"
-    if key in ("MaxCircuitDirtiness", "CircuitStreamTimeout"):
+    if key in NUM_KEYS:
         if val == "":
             return ""
         if not val.isdigit():
@@ -79,16 +84,16 @@ def strip_managed(lines: list[str]) -> list[str]:
 
 def build_block(cfg: dict) -> list[str]:
     block = [BEGIN]
-    if cfg.get("ExitNodes"):
-        block.append(f"ExitNodes {cfg['ExitNodes']}")
-    if cfg.get("ExcludeExitNodes"):
-        block.append(f"ExcludeExitNodes {cfg['ExcludeExitNodes']}")
+    for k in ("ExitNodes", "EntryNodes", "ExcludeExitNodes", "ExcludeNodes"):
+        if cfg.get(k):
+            block.append(f"{k} {cfg[k]}")
     if cfg.get("StrictNodes") == "1":
         block.append("StrictNodes 1")
-    if cfg.get("MaxCircuitDirtiness"):
-        block.append(f"MaxCircuitDirtiness {cfg['MaxCircuitDirtiness']}")
-    if cfg.get("CircuitStreamTimeout"):
-        block.append(f"CircuitStreamTimeout {cfg['CircuitStreamTimeout']}")
+    if cfg.get("ClientUseIPv6") == "1":
+        block.append("ClientUseIPv6 1")
+    for k in ("MaxCircuitDirtiness", "CircuitStreamTimeout"):
+        if cfg.get(k):
+            block.append(f"{k} {cfg[k]}")
     block.append(END)
     return block
 

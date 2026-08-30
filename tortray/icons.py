@@ -5,14 +5,17 @@ Everything is vector in a normalized 100x100 space, scaled to whatever the tray
 asks for, so the icon is crisp at 22px on the panel and still crisp at 128px in
 a notification without shipping a single image file.
 
-Four styles the user can pick from, four states, and each state animates:
+Seven styles, nine colour schemes, and an animation per state:
     off         static, dimmed
-    connecting  a sweep rotates around the mark
-    connected   the mark breathes (gentle pulse)
-    error       a slow red blink
+    connecting  a dot orbits the mark (busy)
+    connected   a ring emanates outward (a healthy pulse)
+    error       the mark blinks red
 
-The onion/rings motif is an original stylization of onion routing; it is not the
-Tor Project trademark.
+With a fixed colour scheme the mark keeps that colour and a small corner dot
+carries the state colour, so the state stays readable at any accent.
+
+The onion / rings motif is an original stylization of onion routing; it is not
+the Tor Project trademark.
 """
 
 from __future__ import annotations
@@ -20,25 +23,38 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 
 SIZES = (22, 32, 48, 64, 128)
 
 # key -> label shown in the menu
 STYLES = {
     "onion":  "Onion (rings)",
+    "pulse":  "Pulse",
     "shield": "Shield",
-    "dot":    "Dot",
+    "lock":   "Lock",
+    "globe":  "Globe",
     "bars":   "Signal bars",
+    "dot":    "Dot",
 }
 
-# semantic colours per state
+# key -> (label, accent hex or None for status colours)
+SCHEMES = {
+    "semantic": ("Status colours (green / amber / red)", None),
+    "violet":   ("Violet", "#a45cff"),
+    "cyan":     ("Cyan", "#22d3ee"),
+    "blue":     ("Blue", "#4a9eff"),
+    "green":    ("Green", "#3ddc84"),
+    "amber":    ("Amber", "#ffb020"),
+    "magenta":  ("Magenta", "#ff5ecb"),
+    "white":    ("White", "#e6e6ea"),
+    "mono":     ("Monochrome", "#c7c7cc"),
+}
+
 C_OFF = QColor("#8a8a92")
 C_CONNECTING = QColor("#ffb020")
 C_CONNECTED = QColor("#3ddc84")
 C_ERROR = QColor("#ff453a")
-C_DIM = QColor(255, 255, 255, 40)
-C_SHADOW = QColor(0, 0, 0, 140)
 
 
 def state_color(state: str) -> QColor:
@@ -50,44 +66,43 @@ def state_color(state: str) -> QColor:
     }.get(state, C_OFF)
 
 
-def _pulse(phase: float, lo: float = 0.55) -> float:
-    """lo..1 breathing."""
+def scheme_accent(scheme: str) -> str | None:
+    return SCHEMES.get(scheme, SCHEMES["semantic"])[1]
+
+
+def _pulse(phase: float, lo: float = 0.5) -> float:
     return lo + (1 - lo) * (0.5 + 0.5 * math.cos(phase * 2 * math.pi))
 
 
-def _pen(p: QPainter, color: QColor, width: float, cap=Qt.RoundCap) -> None:
+def _pen(p: QPainter, color: QColor, width: float) -> None:
     pen = QPen(color, width)
-    pen.setCapStyle(cap)
+    pen.setCapStyle(Qt.RoundCap)
     pen.setJoinStyle(Qt.RoundJoin)
     p.setPen(pen)
 
 
-def _sweep(p: QPainter, color: QColor, phase: float, radius: float, width: float) -> None:
-    """A rotating 90-degree arc used as the 'busy' indicator."""
-    _pen(p, color, width)
-    rect = QRectF(50 - radius, 50 - radius, radius * 2, radius * 2)
-    start = int((-phase * 360) * 16)
-    p.drawArc(rect, start, 90 * 16)
+# ── style shapes (draw the mark in `color`) ─────────────────
 
-
-# ── styles ──────────────────────────────────────────────────
-
-def _draw_onion(p: QPainter, color: QColor, state: str, phase: float) -> None:
-    # three concentric rings + a node in the middle
-    glow = _pulse(phase) if state == "connected" else 1.0
+def _s_onion(p, color, phase):
     for i, r in enumerate((40, 28, 16)):
         c = QColor(color)
-        c.setAlpha(150 if state == "off" else 210 - i * 20)
+        c.setAlpha(min(255, color.alpha()) - i * 25)
         _pen(p, c, 6.5)
         p.drawEllipse(QPointF(50, 50), r, r)
-    node = QColor(color)
-    node.setAlpha(int(255 * glow))
     p.setPen(Qt.NoPen)
-    p.setBrush(node)
+    p.setBrush(color)
     p.drawEllipse(QPointF(50, 50), 7.5, 7.5)
 
 
-def _draw_shield(p: QPainter, color: QColor, state: str, phase: float) -> None:
+def _s_pulse(p, color, phase):
+    _pen(p, color, 6.5)
+    p.drawEllipse(QPointF(50, 50), 30, 30)
+    p.setPen(Qt.NoPen)
+    p.setBrush(color)
+    p.drawEllipse(QPointF(50, 50), 12, 12)
+
+
+def _s_shield(p, color, phase):
     path = QPainterPath(QPointF(50, 10))
     path.lineTo(84, 24)
     path.lineTo(84, 54)
@@ -95,79 +110,128 @@ def _draw_shield(p: QPainter, color: QColor, state: str, phase: float) -> None:
     path.quadTo(16, 82, 16, 54)
     path.lineTo(16, 24)
     path.closeSubpath()
-    c = QColor(color)
-    c.setAlpha(150 if state == "off" else 235)
-    _pen(p, c, 7)
+    _pen(p, color, 7)
     p.drawPath(path)
-    # inner check / node
-    glow = _pulse(phase) if state == "connected" else 1.0
-    node = QColor(color)
-    node.setAlpha(int(255 * glow))
-    _pen(p, node, 8)
+    _pen(p, color, 8)
     p.drawLine(QPointF(38, 52), QPointF(47, 62))
     p.drawLine(QPointF(47, 62), QPointF(64, 40))
 
 
-def _draw_dot(p: QPainter, color: QColor, state: str, phase: float) -> None:
-    ring = QColor(color)
-    ring.setAlpha(150 if state == "off" else 220)
-    _pen(p, ring, 8)
-    p.drawEllipse(QPointF(50, 50), 34, 34)
-    glow = _pulse(phase, lo=0.35) if state == "connected" else 1.0
-    fill = QColor(color)
-    fill.setAlpha(int(255 * glow))
+def _s_lock(p, color, phase):
+    _pen(p, color, 7)
+    # shackle
+    arc = QRectF(34, 20, 32, 34)
+    p.drawArc(arc, 0, 180 * 16)
+    p.drawLine(QPointF(34, 37), QPointF(34, 50))
+    p.drawLine(QPointF(66, 37), QPointF(66, 50))
+    # body
     p.setPen(Qt.NoPen)
-    p.setBrush(fill)
-    p.drawEllipse(QPointF(50, 50), 18, 18)
+    p.setBrush(color)
+    p.drawRoundedRect(QRectF(28, 48, 44, 38), 8, 8)
+    # keyhole
+    hole = QColor(0, 0, 0, 150)
+    p.setBrush(hole)
+    p.drawEllipse(QPointF(50, 63), 5, 5)
+    p.drawRoundedRect(QRectF(47.5, 63, 5, 14), 2, 2)
 
 
-def _draw_bars(p: QPainter, color: QColor, state: str, phase: float) -> None:
-    heights = (28, 46, 64)
-    xs = (28, 50, 72)
+def _s_globe(p, color, phase):
+    _pen(p, color, 6)
+    p.drawEllipse(QPointF(50, 50), 36, 36)
+    p.drawLine(QPointF(14, 50), QPointF(86, 50))
+    p.drawArc(QRectF(30, 14, 40, 72), 0, 360 * 16)   # vertical meridian
+    p.drawArc(QRectF(14, 30, 72, 40), 0, 360 * 16)   # curved latitude
+
+
+def _s_bars(p, color, phase):
     p.setPen(Qt.NoPen)
-    for i, (x, h) in enumerate(zip(xs, heights)):
-        c = QColor(color)
-        if state == "connected":
-            c.setAlpha(int(255 * _pulse(phase - i * 0.15)))
-        else:
-            c.setAlpha(150 if state == "off" else 230)
-        p.setBrush(c)
+    p.setBrush(color)
+    for x, h in ((28, 28), (50, 46), (72, 64)):
         p.drawRoundedRect(QRectF(x - 8, 84 - h, 16, h), 5, 5)
 
 
+def _s_dot(p, color, phase):
+    _pen(p, color, 8)
+    p.drawEllipse(QPointF(50, 50), 34, 34)
+    p.setPen(Qt.NoPen)
+    p.setBrush(color)
+    p.drawEllipse(QPointF(50, 50), 17, 17)
+
+
 _DRAW = {
-    "onion": _draw_onion,
-    "shield": _draw_shield,
-    "dot": _draw_dot,
-    "bars": _draw_bars,
+    "onion": _s_onion, "pulse": _s_pulse, "shield": _s_shield, "lock": _s_lock,
+    "globe": _s_globe, "bars": _s_bars, "dot": _s_dot,
 }
 
 
-def _render(style: str, state: str, phase: float, size: int) -> QPixmap:
+# ── animations layered on top ───────────────────────────────
+
+def _orbit(p, color, phase):
+    """A dot orbiting the mark with a short fading trail — the busy state."""
+    r = 46
+    n = 6
+    for k in range(n):
+        a = (phase - k * 0.035) * 2 * math.pi
+        c = QColor(color)
+        c.setAlpha(int(220 * (1 - k / n)))
+        p.setPen(Qt.NoPen)
+        p.setBrush(c)
+        rad = 6.5 * (1 - k / (n * 1.6))
+        p.drawEllipse(QPointF(50 + r * math.cos(a), 50 + r * math.sin(a)), rad, rad)
+
+
+def _emanate(p, color, phase):
+    """A ring growing outward and fading — the healthy connected pulse."""
+    t = phase
+    rr = 30 + 22 * t
+    c = QColor(color)
+    c.setAlpha(int(130 * (1 - t)))
+    _pen(p, c, 4)
+    p.drawEllipse(QPointF(50, 50), rr, rr)
+
+
+def _corner_dot(p, color):
+    p.setPen(QPen(QColor(0, 0, 0, 160), 3))
+    p.setBrush(color)
+    p.drawEllipse(QPointF(78, 78), 13, 13)
+
+
+# ── compose ─────────────────────────────────────────────────
+
+def _render(style: str, state: str, phase: float, scheme: str, size: int) -> QPixmap:
     pm = QPixmap(size, size)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing, True)
     p.scale(size / 100.0, size / 100.0)
 
-    color = state_color(state)
-    if state == "error":
-        # slow blink between full and dim red
-        blink = _pulse(phase, lo=0.3)
-        color = QColor(color)
-        color.setAlpha(int(255 * blink))
+    accent = scheme_accent(scheme)
+    base = QColor(accent) if accent else state_color(state)
 
-    _DRAW.get(style, _draw_onion)(p, color, state, phase)
+    mark = QColor(base)
+    if state == "off":
+        mark.setAlpha(95)
+    elif state == "error":
+        mark.setAlpha(int(255 * _pulse(phase, 0.3)))
+    elif state == "connecting":
+        mark.setAlpha(200)
+    else:
+        mark.setAlpha(255)
 
+    if state == "connected":
+        _emanate(p, base, phase)
+    _DRAW.get(style, _s_onion)(p, mark, phase)
     if state == "connecting":
-        _sweep(p, QColor("#ffffff"), phase, radius=46, width=7)
+        _orbit(p, base if accent else QColor("#ffffff"), phase)
+    if accent is not None:
+        _corner_dot(p, state_color(state))
 
     p.end()
     return pm
 
 
-def make_icon(style: str, state: str, phase: float = 0.0) -> QIcon:
+def make_icon(style: str, state: str, phase: float = 0.0, scheme: str = "semantic") -> QIcon:
     icon = QIcon()
     for s in SIZES:
-        icon.addPixmap(_render(style, state, phase, s))
+        icon.addPixmap(_render(style, state, phase, scheme, s))
     return icon

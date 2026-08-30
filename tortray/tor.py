@@ -21,13 +21,16 @@ TORRC = "/etc/tor/torrc"
 GEOIP = "/usr/share/tor/geoip"
 DEFAULT_SOCKS = ("127.0.0.1", 9050)
 
-# The five directives the tray manages. Order is the order written back.
+# The directives the tray manages. Order is the order written back.
 MANAGED_KEYS = (
     "ExitNodes",
+    "EntryNodes",
     "ExcludeExitNodes",
+    "ExcludeNodes",
     "StrictNodes",
     "MaxCircuitDirtiness",
     "CircuitStreamTimeout",
+    "ClientUseIPv6",
 )
 
 
@@ -161,10 +164,27 @@ def country_of(ip: str) -> str:
 
 
 def curl_exit_argv() -> list[str]:
-    """A curl that fetches the public IP through the SOCKS proxy."""
+    """A curl through the SOCKS proxy that also confirms the path is Tor.
+
+    check.torproject.org answers with ``{"IsTor":true,"IP":"1.2.3.4"}``; that
+    single request tells us both that traffic reaches the internet through Tor
+    and what the exit IP is.
+    """
     host, port = socks_addr()
     return [
         "curl", "-s", "--max-time", "15",
         "--socks5-hostname", f"{host}:{port}",
-        "https://api.ipify.org",
+        "https://check.torproject.org/api/ip",
     ]
+
+
+def parse_exit_ip(output: str) -> str:
+    """Pull the IPv4 out of check.torproject.org's JSON (or a bare IP)."""
+    import re
+    m = re.search(r'"IP"\s*:\s*"([0-9.]+)"', output)
+    if m:
+        return m.group(1)
+    s = output.strip()
+    if s.count(".") == 3 and s.replace(".", "").isdigit():
+        return s
+    return ""

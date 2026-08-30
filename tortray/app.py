@@ -13,7 +13,7 @@ import os
 import sys
 
 from PySide6.QtCore import QProcess, QSettings, QTimer
-from PySide6.QtGui import QAction, QActionGroup
+from PySide6.QtGui import QAction, QActionGroup, QCursor
 from PySide6.QtWidgets import (QApplication, QInputDialog, QMenu, QMessageBox,
                                QSystemTrayIcon)
 
@@ -21,7 +21,6 @@ from . import icons, tor
 
 APP = "Tor Tray"
 
-# code -> menu label, for the exit-country submenu
 COUNTRIES = [
     ("us", "United States"), ("ca", "Canada"), ("gb", "United Kingdom"),
     ("de", "Germany"), ("nl", "Netherlands"), ("fr", "France"),
@@ -56,29 +55,44 @@ class Tray(QSystemTrayIcon):
         self._probe: QProcess | None = None
         self._priv: QProcess | None = None
         self._probe_countdown = 0
+        self._notify_probe = False
 
         self._build_menu()
-        self.setToolTip(APP)
         self.activated.connect(self._on_activated)
 
         self.poll = QTimer(self)
         self.poll.timeout.connect(self.refresh)
         self.poll.start(4000)
-
         self.anim = QTimer(self)
         self.anim.timeout.connect(self._tick)
         self.anim.start(120)
 
         self.refresh()
 
-    # ── settings helpers ────────────────────────────────────
+    # ── settings ────────────────────────────────────────────
     def style_name(self) -> str:
         s = self.settings.value("style", "onion")
         return s if s in icons.STYLES else "onion"
 
+    def scheme(self) -> str:
+        s = self.settings.value("scheme", "semantic")
+        return s if s in icons.SCHEMES else "semantic"
+
     # ── menu ────────────────────────────────────────────────
+    def _act(self, menu, label, tip, slot, checkable=False):
+        a = QAction(label, menu)
+        if tip:
+            a.setToolTip(tip)
+        if checkable:
+            a.setCheckable(True)
+        if slot is not None:
+            a.triggered.connect(slot)
+        menu.addAction(a)
+        return a
+
     def _build_menu(self) -> None:
         m = QMenu()
+        m.setToolTipsVisible(True)
         self.menu = m
 
         self.header = QAction(APP, m)
@@ -92,122 +106,171 @@ class Tray(QSystemTrayIcon):
         m.addAction(self.a_exit)
 
         m.addSeparator()
-        self.a_newnym = QAction("New Circuit (New Identity)", m)
-        self.a_newnym.triggered.connect(lambda: self._priv_call("newnym"))
-        m.addAction(self.a_newnym)
+        self.a_newnym = self._act(
+            m, "New Circuit (New Identity)",
+            "Switch to a fresh Tor path and a new exit IP now.",
+            lambda: self._priv_call("newnym"))
+        self.a_test = self._act(
+            m, "Test Connection",
+            "Check right now whether traffic actually goes through Tor.",
+            self._test_connection)
+        self.a_copyip = self._act(
+            m, "Copy Exit IP",
+            "Copy the current exit IP to the clipboard.", self._copy_ip)
 
         m.addSeparator()
 
-        # Service
         svc = m.addMenu("Service")
-        for label, cmd in (("Start", "start"), ("Stop", "stop"),
-                           ("Restart", "restart"), ("Reload", "reload")):
-            a = QAction(label, svc)
-            a.triggered.connect(lambda _c=False, x=cmd: self._priv_call(x))
-            svc.addAction(a)
+        svc.setToolTipsVisible(True)
+        svc.menuAction().setToolTip("Start, stop or reload the Tor service.")
+        self._act(svc, "Start", "Start the Tor service.",
+                  lambda: self._priv_call("start"))
+        self._act(svc, "Stop", "Stop the Tor service.",
+                  lambda: self._priv_call("stop"))
+        self._act(svc, "Restart", "Fully restart Tor (new process).",
+                  lambda: self._priv_call("restart"))
+        self._act(svc, "Reload", "Re-read the config without dropping circuits.",
+                  lambda: self._priv_call("reload"))
         svc.addSeparator()
-        self.a_boot = QAction("Start Tor on Boot", svc)
-        self.a_boot.setCheckable(True)
-        self.a_boot.triggered.connect(self._toggle_boot)
-        svc.addAction(self.a_boot)
+        self.a_boot = self._act(
+            svc, "Start Tor on Boot",
+            "Enable or disable the Tor service at system startup.",
+            self._toggle_boot, checkable=True)
 
-        # Exit Country
+        # Exit country
         cm = m.addMenu("Exit Country")
+        cm.setToolTipsVisible(True)
+        cm.menuAction().setToolTip("Force the last hop (exit) into a country — ExitNodes.")
         self.g_country = QActionGroup(cm)
-        self.g_country.setExclusive(True)
         self._country_actions = {}
         for code, label in COUNTRIES:
-            a = QAction(label, cm)
-            a.setCheckable(True)
-            a.triggered.connect(lambda _c=False, x=code: self._set_exit("{%s}" % x))
+            a = self._act(cm, label, f"Exit through {label} (ExitNodes {{{code}}}).",
+                          lambda _c=False, x=code: self._set("ExitNodes", "{%s}" % x),
+                          checkable=True)
             self.g_country.addAction(a)
-            cm.addAction(a)
             self._country_actions[code] = a
         cm.addSeparator()
-        a_usca = QAction("United States + Canada", cm)
-        a_usca.triggered.connect(lambda: self._set_exit("{us},{ca}"))
-        cm.addAction(a_usca)
-        a_fast = QAction("Pin fastest exits (measure)", cm)
-        a_fast.triggered.connect(self._pin_fastest)
-        cm.addAction(a_fast)
-        a_any = QAction("Any (clear)", cm)
-        a_any.triggered.connect(lambda: self._set_exit(""))
-        cm.addAction(a_any)
-        a_custom = QAction("Custom…", cm)
-        a_custom.triggered.connect(self._custom_exit)
-        cm.addAction(a_custom)
+        self._act(cm, "United States + Canada", "Prefer exits in the US or Canada.",
+                  lambda: self._set("ExitNodes", "{us},{ca}"))
+        self._act(cm, "Pin fastest exits (measure)",
+                  "Measure nearby exit relays and pin the quickest by fingerprint.",
+                  self._pin_fastest)
+        self._act(cm, "Any (clear)", "Remove the exit restriction (any country).",
+                  lambda: self._set("ExitNodes", ""))
+        self._act(cm, "Custom…", "Set ExitNodes by hand (countries or $fingerprints).",
+                  self._custom("ExitNodes"))
 
-        # Circuit lifetime (MaxCircuitDirtiness)
+        # Entry country
+        enm = m.addMenu("Entry Country")
+        enm.setToolTipsVisible(True)
+        enm.menuAction().setToolTip("Force the first hop (guard) into a country — EntryNodes.")
+        self.g_entry = QActionGroup(enm)
+        self._entry_actions = {}
+        for code, label in COUNTRIES:
+            a = self._act(enm, label, f"Enter through {label} (EntryNodes {{{code}}}).",
+                          lambda _c=False, x=code: self._set("EntryNodes", "{%s}" % x),
+                          checkable=True)
+            self.g_entry.addAction(a)
+            self._entry_actions[code] = a
+        enm.addSeparator()
+        self._act(enm, "Any (clear)", "Remove the entry restriction (default guards).",
+                  lambda: self._set("EntryNodes", ""))
+        self._act(enm, "Custom…", "Set EntryNodes by hand.", self._custom("EntryNodes"))
+
+        # Circuit lifetime
         dm = m.addMenu("Circuit Lifetime")
+        dm.setToolTipsVisible(True)
+        dm.menuAction().setToolTip("How long Tor keeps a path before rotating — MaxCircuitDirtiness.")
         self.g_dirty = QActionGroup(dm)
         self._dirty_actions = {}
         for val, label in DIRTINESS:
-            a = QAction(label, dm)
-            a.setCheckable(True)
-            a.triggered.connect(lambda _c=False, x=val: self._set_key("MaxCircuitDirtiness", x))
+            a = self._act(dm, label, "Longer = the same exit IP sticks around longer.",
+                          lambda _c=False, x=val: self._set("MaxCircuitDirtiness", x),
+                          checkable=True)
             self.g_dirty.addAction(a)
-            dm.addAction(a)
             self._dirty_actions[val] = a
 
-        # Stream timeout (CircuitStreamTimeout)
+        # Stream timeout
         sm = m.addMenu("Stream Timeout")
+        sm.setToolTipsVisible(True)
+        sm.menuAction().setToolTip("Drop a slow stream and try a new circuit — CircuitStreamTimeout.")
         self.g_stream = QActionGroup(sm)
         self._stream_actions = {}
         for val, label in STREAM:
-            a = QAction(label, sm)
-            a.setCheckable(True)
-            a.triggered.connect(lambda _c=False, x=val: self._set_key("CircuitStreamTimeout", x))
+            a = self._act(sm, label, "Lower = give up sooner on a stalled connection.",
+                          lambda _c=False, x=val: self._set("CircuitStreamTimeout", x),
+                          checkable=True)
             self.g_stream.addAction(a)
-            sm.addAction(a)
             self._stream_actions[val] = a
 
         # Exclude exit nodes
         em = m.addMenu("Exclude Exit Nodes")
+        em.setToolTipsVisible(True)
+        em.menuAction().setToolTip("Never exit through these — ExcludeExitNodes.")
         self.g_excl = QActionGroup(em)
         self._excl_actions = {}
         for val, label in (("{br}", "Brazil (BR)"), ("", "None")):
-            a = QAction(label, em)
-            a.setCheckable(True)
-            a.triggered.connect(lambda _c=False, x=val: self._set_key("ExcludeExitNodes", x))
+            a = self._act(em, label, "Countries or $fingerprints to avoid as the exit.",
+                          lambda _c=False, x=val: self._set("ExcludeExitNodes", x),
+                          checkable=True)
             self.g_excl.addAction(a)
-            em.addAction(a)
             self._excl_actions[val] = a
-        a_ex_custom = QAction("Custom…", em)
-        a_ex_custom.triggered.connect(self._custom_exclude)
-        em.addAction(a_ex_custom)
+        self._act(em, "Custom…", "Set ExcludeExitNodes by hand.",
+                  self._custom("ExcludeExitNodes"))
 
-        # Strict nodes
-        self.a_strict = QAction("Strict Nodes", m)
-        self.a_strict.setCheckable(True)
-        self.a_strict.triggered.connect(
-            lambda on: self._set_key("StrictNodes", "1" if on else "0"))
-        m.addAction(self.a_strict)
+        # Exclude all nodes
+        xm = m.addMenu("Exclude Nodes (all hops)")
+        xm.setToolTipsVisible(True)
+        xm.menuAction().setToolTip("Never use these at any position — ExcludeNodes.")
+        self.g_xnodes = QActionGroup(xm)
+        self._xnodes_actions = {}
+        for val, label in (("{br}", "Brazil (BR)"), ("", "None")):
+            a = self._act(xm, label, "Countries or $fingerprints to avoid everywhere.",
+                          lambda _c=False, x=val: self._set("ExcludeNodes", x),
+                          checkable=True)
+            self.g_xnodes.addAction(a)
+            self._xnodes_actions[val] = a
+        self._act(xm, "Custom…", "Set ExcludeNodes by hand.", self._custom("ExcludeNodes"))
+
+        self.a_strict = self._act(
+            m, "Strict Nodes",
+            "Treat the exclude lists as hard rules, even if it breaks connectivity — StrictNodes.",
+            lambda on: self._set("StrictNodes", "1" if on else "0"), checkable=True)
+        self.a_ipv6 = self._act(
+            m, "Use IPv6",
+            "Let Tor reach relays over IPv6 too — ClientUseIPv6.",
+            lambda on: self._set("ClientUseIPv6", "1" if on else "0"), checkable=True)
 
         m.addSeparator()
 
-        # Appearance (icon style)
         am = m.addMenu("Appearance")
-        g_style = QActionGroup(am)
+        am.setToolTipsVisible(True)
+        stm = am.addMenu("Icon style")
+        g_style = QActionGroup(stm)
         for key, label in icons.STYLES.items():
-            a = QAction(label, am)
-            a.setCheckable(True)
+            a = self._act(stm, label, "Tray icon shape.",
+                          lambda _c=False, x=key: self._set_style(x), checkable=True)
             a.setChecked(key == self.style_name())
-            a.triggered.connect(lambda _c=False, x=key: self._set_style(x))
             g_style.addAction(a)
-            am.addAction(a)
+        com = am.addMenu("Colour")
+        g_scheme = QActionGroup(com)
+        for key, (label, _accent) in icons.SCHEMES.items():
+            a = self._act(com, label, "Tray icon colours.",
+                          lambda _c=False, x=key: self._set_scheme(x), checkable=True)
+            a.setChecked(key == self.scheme())
+            g_scheme.addAction(a)
 
-        self.a_autostart = QAction("Launch tray at login", m)
-        self.a_autostart.setCheckable(True)
-        self.a_autostart.triggered.connect(self._toggle_autostart)
-        m.addAction(self.a_autostart)
+        self.a_autostart = self._act(
+            m, "Launch tray at login",
+            "Start this tray automatically when you log in.",
+            self._toggle_autostart, checkable=True)
 
         m.addSeparator()
-        a_about = QAction("About", m)
-        a_about.triggered.connect(self._about)
-        m.addAction(a_about)
-        a_quit = QAction("Quit", m)
-        a_quit.triggered.connect(QApplication.quit)
-        m.addAction(a_quit)
+        self._act(m, "Copy Diagnostics",
+                  "Copy status and settings to the clipboard for troubleshooting.",
+                  self._copy_diag)
+        self._act(m, "About", "What this app is.", self._about)
+        self._act(m, "Quit", "Close the tray icon.", QApplication.quit)
 
         self.setContextMenu(m)
 
@@ -219,17 +282,15 @@ class Tray(QSystemTrayIcon):
 
         if self.st.active:
             self.st.socks_up = tor.socks_listening()
-            if self.st.socks_up:
+            if self.st.socks_up and self._probe is None:
                 self._probe_countdown -= 1
-                if self._probe is None and self._probe_countdown <= 0:
+                if self._probe_countdown <= 0:
                     self._start_probe()
-            else:
+            elif not self.st.socks_up:
                 self.st.connected = False
         else:
-            self.st.socks_up = False
-            self.st.connected = False
-            self.st.exit_ip = ""
-            self.st.exit_country = ""
+            self.st.socks_up = self.st.connected = False
+            self.st.exit_ip = self.st.exit_country = ""
             self.st._failures = 0
 
         self._update_menu()
@@ -238,26 +299,39 @@ class Tray(QSystemTrayIcon):
     def _start_probe(self) -> None:
         self._probe = QProcess(self)
         self._probe.finished.connect(self._probe_done)
-        argv = tor.curl_exit_argv()
         self.st.checking = True
+        argv = tor.curl_exit_argv()
         self._probe.start(argv[0], argv[1:])
 
-    def _probe_done(self, code, _status) -> None:
+    def _probe_done(self, _code, _status) -> None:
         out = ""
         if self._probe is not None:
-            out = bytes(self._probe.readAllStandardOutput()).decode(errors="replace").strip()
+            out = bytes(self._probe.readAllStandardOutput()).decode(errors="replace")
+        self._probe = None
         self.st.checking = False
-        ip = out if out.count(".") == 3 and out.replace(".", "").isdigit() else ""
+        ip = tor.parse_exit_ip(out)
         if ip:
             self.st.connected = True
             self.st.exit_ip = ip
             self.st.exit_country = tor.country_of(ip).upper()
             self.st._failures = 0
         else:
-            self.st.connected = False
             self.st._failures += 1
-        self._probe = None
-        self._probe_countdown = 6  # ~24s between successful probes
+            # sticky: one blip does not flip us to "disconnected"
+            if self.st._failures >= 2:
+                self.st.connected = False
+                self.st.exit_ip = self.st.exit_country = ""
+        # re-probe sooner while unsettled, lazily once connected
+        self._probe_countdown = 6 if self.st.connected else 3
+        if self._notify_probe:
+            self._notify_probe = False
+            if self.st.connected:
+                self.showMessage(APP, f"On Tor — exit {self.st.exit_ip} "
+                                 f"({self.st.exit_country}).",
+                                 QSystemTrayIcon.Information, 5000)
+            else:
+                self.showMessage(APP, "Not reaching the internet through Tor yet.",
+                                 QSystemTrayIcon.Warning, 5000)
         self._update_menu()
         self._update_icon()
 
@@ -266,20 +340,22 @@ class Tray(QSystemTrayIcon):
         if self.st.state in ("connecting", "connected", "error"):
             self._update_icon()
 
+    def _labels(self):
+        return {"off": "Off", "connecting": "Connecting…",
+                "connected": "Connected", "error": "No connection"}
+
     def _update_icon(self) -> None:
-        self.setIcon(icons.make_icon(self.style_name(), self.st.state, self.phase))
-        labels = {"off": "Off", "connecting": "Connecting…",
-                  "connected": "Connected", "error": "No connection"}
-        tip = f"{APP} — {labels.get(self.st.state, '')}"
+        self.setIcon(icons.make_icon(self.style_name(), self.st.state,
+                                     self.phase, self.scheme()))
+        tip = f"{APP} — {self._labels().get(self.st.state, '')}"
         if self.st.connected and self.st.exit_ip:
             tip += f"\nExit: {self.st.exit_ip} ({self.st.exit_country})"
         self.setToolTip(tip)
 
     def _update_menu(self) -> None:
         dots = {"off": "○", "connecting": "◐", "connected": "●", "error": "✕"}
-        labels = {"off": "Off", "connecting": "Connecting…",
-                  "connected": "Connected", "error": "No connection"}
-        self.a_status.setText(f"{dots.get(self.st.state,'○')}  {labels.get(self.st.state,'')}")
+        self.a_status.setText(f"{dots.get(self.st.state,'○')}  "
+                              f"{self._labels().get(self.st.state,'')}")
         if self.st.connected and self.st.exit_ip:
             self.a_exit.setText(f"Exit: {self.st.exit_ip} ({self.st.exit_country})")
             self.a_exit.setVisible(True)
@@ -287,74 +363,90 @@ class Tray(QSystemTrayIcon):
             self.a_exit.setVisible(False)
 
         self.a_newnym.setEnabled(self.st.active)
+        self.a_test.setEnabled(self.st.active)
+        self.a_copyip.setEnabled(bool(self.st.exit_ip))
         self.a_boot.setChecked(self.st.boot_enabled)
         self.a_autostart.setChecked(self._autostart_enabled())
 
         cfg = self.st.config
-        exit_v = cfg.get("ExitNodes", "")
         for code, a in self._country_actions.items():
-            a.setChecked(exit_v == "{%s}" % code)
-
-        dirty = cfg.get("MaxCircuitDirtiness", "")
+            a.setChecked(cfg.get("ExitNodes", "") == "{%s}" % code)
+        for code, a in self._entry_actions.items():
+            a.setChecked(cfg.get("EntryNodes", "") == "{%s}" % code)
         for val, a in self._dirty_actions.items():
-            a.setChecked(val == dirty)
-
-        stream = cfg.get("CircuitStreamTimeout", "")
+            a.setChecked(val == cfg.get("MaxCircuitDirtiness", ""))
         for val, a in self._stream_actions.items():
-            a.setChecked(val == stream)
-
-        excl = cfg.get("ExcludeExitNodes", "")
+            a.setChecked(val == cfg.get("CircuitStreamTimeout", ""))
         for val, a in self._excl_actions.items():
-            a.setChecked(val == excl)
-
+            a.setChecked(val == cfg.get("ExcludeExitNodes", ""))
+        for val, a in self._xnodes_actions.items():
+            a.setChecked(val == cfg.get("ExcludeNodes", ""))
         self.a_strict.setChecked(cfg.get("StrictNodes", "") == "1")
+        self.a_ipv6.setChecked(cfg.get("ClientUseIPv6", "") == "1")
 
     # ── actions ─────────────────────────────────────────────
     def _on_activated(self, reason) -> None:
         if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.MiddleClick):
-            self.contextMenu().popup(self.geometry().bottomLeft())
+            self.contextMenu().popup(QCursor.pos())
 
     def _set_style(self, key: str) -> None:
         self.settings.setValue("style", key)
         self._update_icon()
 
-    def _set_exit(self, value: str) -> None:
-        self._apply({"ExitNodes": value})
+    def _set_scheme(self, key: str) -> None:
+        self.settings.setValue("scheme", key)
+        self._update_icon()
 
-    def _set_key(self, key: str, value: str) -> None:
-        self._apply({key: value})
-
-    def _custom_exit(self) -> None:
-        cur = self.st.config.get("ExitNodes", "")
-        text, ok = QInputDialog.getText(
-            None, APP, "ExitNodes (e.g. {de} or $FINGERPRINT,$FINGERPRINT):", text=cur)
-        if ok:
-            self._apply({"ExitNodes": text.strip()})
-
-    def _custom_exclude(self) -> None:
-        cur = self.st.config.get("ExcludeExitNodes", "")
-        text, ok = QInputDialog.getText(
-            None, APP, "ExcludeExitNodes (e.g. {br},{ru}):", text=cur)
-        if ok:
-            self._apply({"ExcludeExitNodes": text.strip()})
-
-    def _apply(self, changes: dict) -> None:
+    def _set(self, key: str, value: str) -> None:
         cfg = dict(self.st.config)
-        cfg.update(changes)
-        args = ["apply"]
-        for k in tor.MANAGED_KEYS:
-            args.append(f"{k}={cfg.get(k, '')}")
+        cfg[key] = value
+        args = ["apply"] + [f"{k}={cfg.get(k, '')}" for k in tor.MANAGED_KEYS]
         self._priv_call(*args)
+
+    def _custom(self, key: str):
+        def go():
+            cur = self.st.config.get(key, "")
+            text, ok = QInputDialog.getText(
+                None, APP, f"{key} (e.g. {{de}} or $FINGERPRINT,$FINGERPRINT):", text=cur)
+            if ok:
+                self._set(key, text.strip())
+        return go
 
     def _pin_fastest(self) -> None:
         self.showMessage(APP, "Measuring exit latency… this takes a moment.",
                          QSystemTrayIcon.Information, 4000)
         self._priv_call("fastest")
 
+    def _test_connection(self) -> None:
+        self._notify_probe = True
+        self._probe_countdown = 0
+        if self._probe is None and self.st.socks_up:
+            self._start_probe()
+
+    def _copy_ip(self) -> None:
+        if self.st.exit_ip:
+            QApplication.clipboard().setText(self.st.exit_ip)
+            self.showMessage(APP, f"Copied {self.st.exit_ip}",
+                             QSystemTrayIcon.Information, 2500)
+
+    def _copy_diag(self) -> None:
+        host, port = tor.socks_addr()
+        cfg = self.st.config
+        lines = [
+            f"{APP} diagnostics",
+            f"state: {self.st.state}",
+            f"service active: {self.st.active}   boot-enabled: {self.st.boot_enabled}",
+            f"socks: {host}:{port} listening={self.st.socks_up}",
+            f"exit: {self.st.exit_ip or '-'} ({self.st.exit_country or '-'})",
+            "config:",
+        ] + [f"  {k} = {cfg.get(k, '') or '-'}" for k in tor.MANAGED_KEYS]
+        QApplication.clipboard().setText("\n".join(lines))
+        self.showMessage(APP, "Diagnostics copied to the clipboard.",
+                         QSystemTrayIcon.Information, 2500)
+
     def _toggle_boot(self, on: bool) -> None:
         self._priv_call("enable" if on else "disable")
 
-    # ── autostart of the tray (per-user, no root) ───────────
     @staticmethod
     def _autostart_enabled() -> bool:
         r = tor._run(["systemctl", "--user", "is-enabled", "tor-tray.service"], timeout=4)
@@ -377,7 +469,7 @@ class Tray(QSystemTrayIcon):
         if self._priv is not None:
             err = bytes(self._priv.readAllStandardError()).decode(errors="replace").strip()
         self._priv = None
-        if code != 0 and code != 126:  # 126 = user dismissed the pkexec prompt
+        if code not in (0, 126):  # 126 = user dismissed the pkexec prompt
             self.showMessage(APP, err or f"Action failed (exit {code}).",
                              QSystemTrayIcon.Critical, 6000)
         self._probe_countdown = 0
@@ -390,9 +482,10 @@ class Tray(QSystemTrayIcon):
         box.setText(
             "<b>Tor Tray</b><br>"
             "A tray-only controller for the Tor service on KDE.<br><br>"
-            "It reads the running service and the torrc and lets you change "
-            "the exit country, circuit lifetime, exit/exclude nodes, strict "
-            "nodes and stream timeout — applied through a root helper.<br><br>"
+            "It reads the running service and your torrc and lets you change the "
+            "exit / entry country, circuit lifetime, exit / exclude nodes, strict "
+            "nodes, IPv6 and the stream timeout — applied through a small root "
+            "helper. Hover any menu item for a one-line explanation.<br><br>"
             "Not affiliated with the Tor Project.")
         box.exec()
 
