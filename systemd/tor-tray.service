@@ -1,0 +1,14 @@
+[Unit]
+Description=Tor Tray — Tor controller tray icon
+Documentation=https://github.com/gabrielmf1998/Tor-Tray-KDE
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/tor-tray
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

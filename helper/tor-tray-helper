@@ -1,0 +1,295 @@
+#!/usr/bin/python3
+"""
+tor-tray-helper — the privileged half of Tor Tray.
+
+Runs as root through pkexec. It is deliberately small and does exactly five
+things: drive the tor service, signal a new circuit, and rewrite a fenced block
+of managed directives in the torrc (with validation, a config check and a
+rollback). Nothing here trusts its arguments — every value that reaches the
+torrc is sanitized first, so a caller cannot smuggle extra directives in.
+"""
+
+from __future__ import annotations
+
+import binascii
+import os
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+
+TORRC = "/etc/tor/torrc"
+SERVICE = "tor"
+BEGIN = "# >>> tor-tray managed (edit via the tray) >>>"
+END = "# <<< tor-tray managed <<<"
+
+MANAGED_KEYS = ("ExitNodes", "ExcludeExitNodes", "StrictNodes",
+                "MaxCircuitDirtiness", "CircuitStreamTimeout")
+
+NODE_RE = re.compile(r"^[0-9A-Za-z$,{}\. :/*_-]*$")
+
+
+def die(msg: str, code: int = 1):
+    sys.stderr.write(msg.rstrip() + "\n")
+    sys.exit(code)
+
+
+def sanitize(key: str, val: str) -> str:
+    val = val.replace("\n", " ").replace("\r", " ").strip()
+    if key in ("ExitNodes", "ExcludeExitNodes"):
+        if not NODE_RE.match(val):
+            die(f"invalid value for {key}")
+        return val
+    if key == "StrictNodes":
+        return "1" if val == "1" else "0"
+    if key in ("MaxCircuitDirtiness", "CircuitStreamTimeout"):
+        if val == "":
+            return ""
+        if not val.isdigit():
+            die(f"{key} must be a number")
+        return val
+    die(f"unknown key {key}")
+
+
+def systemctl(*args) -> int:
+    return subprocess.run(["systemctl", *args]).returncode
+
+
+# ── torrc rewriting ─────────────────────────────────────────
+
+def strip_managed(lines: list[str]) -> list[str]:
+    out, skip = [], False
+    for ln in lines:
+        s = ln.strip()
+        if s == BEGIN:
+            skip = True
+            continue
+        if s == END:
+            skip = False
+            continue
+        if skip:
+            continue
+        # also drop any stray top-level directive for a managed key
+        if any(re.match(rf"{k}\s", s) for k in MANAGED_KEYS):
+            continue
+        out.append(ln)
+    return out
+
+
+def build_block(cfg: dict) -> list[str]:
+    block = [BEGIN]
+    if cfg.get("ExitNodes"):
+        block.append(f"ExitNodes {cfg['ExitNodes']}")
+    if cfg.get("ExcludeExitNodes"):
+        block.append(f"ExcludeExitNodes {cfg['ExcludeExitNodes']}")
+    if cfg.get("StrictNodes") == "1":
+        block.append("StrictNodes 1")
+    if cfg.get("MaxCircuitDirtiness"):
+        block.append(f"MaxCircuitDirtiness {cfg['MaxCircuitDirtiness']}")
+    if cfg.get("CircuitStreamTimeout"):
+        block.append(f"CircuitStreamTimeout {cfg['CircuitStreamTimeout']}")
+    block.append(END)
+    return block
+
+
+def write_config(cfg: dict) -> None:
+    try:
+        with open(TORRC) as fh:
+            lines = fh.read().splitlines()
+    except OSError as e:
+        die(f"cannot read {TORRC}: {e}")
+
+    body = strip_managed(lines)
+    while body and body[-1].strip() == "":
+        body.pop()
+    new = body + [""] + build_block(cfg) + [""]
+    content = "\n".join(new) + "\n"
+
+    d = os.path.dirname(TORRC)
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".torrc-tortray-")
+    try:
+        os.write(fd, content.encode())
+        os.close(fd)
+        os.chmod(tmp, 0o644)
+        check = subprocess.run(["tor", "--verify-config", "-f", tmp],
+                               capture_output=True, text=True)
+        if check.returncode != 0:
+            os.unlink(tmp)
+            tail = "\n".join(check.stdout.strip().splitlines()[-3:])
+            die(f"tor rejected the new config:\n{tail}")
+        # keep a recovery copy, then swap atomically
+        try:
+            with open(TORRC) as cur, open(TORRC + ".bak-tortray", "w") as bak:
+                bak.write(cur.read())
+        except OSError:
+            pass
+        os.replace(tmp, TORRC)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+    if systemctl("reload", SERVICE) != 0:
+        # reload only works while running; a stopped service just picks it up
+        # on the next start, so this is not fatal.
+        pass
+
+
+# ── control socket ──────────────────────────────────────────
+
+def control_paths() -> tuple[str, str]:
+    sock, cookie = "/run/tor/control", "/run/tor/control.authcookie"
+    try:
+        with open(TORRC) as fh:
+            for line in fh:
+                m = re.match(r"\s*ControlSocket\s+(\S+)", line)
+                if m:
+                    sock = m.group(1)
+                m = re.match(r"\s*CookieAuthFile\s+(\S+)", line)
+                if m:
+                    cookie = m.group(1)
+    except OSError:
+        pass
+    return sock, cookie
+
+
+def control(cmd: str) -> str:
+    sock, cookie = control_paths()
+    try:
+        s = socket.socket(socket.AF_UNIX)
+        s.connect(sock)
+    except OSError as e:
+        die(f"cannot reach the Tor control socket: {e}")
+    f = s.makefile("rw", newline="\r\n")
+    ck = binascii.hexlify(open(cookie, "rb").read()).decode()
+    f.write(f"AUTHENTICATE {ck}\r\n")
+    f.flush()
+    if not f.readline().startswith("250"):
+        die("control authentication failed")
+    f.write(cmd + "\r\n")
+    f.flush()
+    out = []
+    while True:
+        ln = f.readline()
+        if not ln:
+            break
+        out.append(ln.rstrip("\r\n"))
+        if len(ln) >= 4 and ln[3] == " ":
+            break
+    return "\n".join(out)
+
+
+def newnym() -> None:
+    r = control("SIGNAL NEWNYM")
+    if not r.startswith("250"):
+        die(f"NEWNYM failed: {r}")
+
+
+# ── fastest exits (measure and pin) ─────────────────────────
+
+def fastest() -> None:
+    import base64
+    import bisect
+    import concurrent.futures
+    import ipaddress
+    import time
+
+    # geoip
+    geo = []
+    try:
+        for l in open("/usr/share/tor/geoip"):
+            if not l.startswith("#"):
+                a, b, c = l.strip().split(",")
+                geo.append((int(a), int(b), c))
+    except OSError:
+        die("geoip database not found")
+    geo.sort()
+    starts = [g[0] for g in geo]
+
+    def cc(ip):
+        try:
+            t = int(ipaddress.IPv4Address(ip))
+        except ValueError:
+            return "?"
+        i = bisect.bisect_right(starts, t) - 1
+        return geo[i][2] if 0 <= i < len(geo) and geo[i][0] <= t <= geo[i][1] else "?"
+
+    data = control("GETINFO ns/all")
+    americas = {"US", "CA", "MX", "CL", "PE", "CO", "AR", "UY"}
+    cands, cur = [], None
+    for ln in data.splitlines():
+        if ln.startswith("r "):
+            p = ln.split()
+            if len(p) >= 8:
+                try:
+                    fp = binascii.hexlify(base64.b64decode(p[2] + "==")).decode().upper()
+                except binascii.Error:
+                    fp = None
+                cur = {"fp": fp, "ip": p[6], "port": int(p[7]), "exit": False}
+        elif ln.startswith("s ") and cur is not None:
+            fl = ln.split()
+            if "Exit" in fl and "BadExit" not in fl and cur["fp"]:
+                c = cc(cur["ip"])
+                if c in americas and c != "BR":
+                    cur["cc"] = c
+                    cands.append(cur)
+
+    if not cands:
+        die("no usable exit relays found nearby")
+
+    def measure(r):
+        best = 9.9
+        for _ in range(2):
+            try:
+                t0 = time.time()
+                so = socket.create_connection((r["ip"], r["port"]), timeout=1.5)
+                so.close()
+                best = min(best, time.time() - t0)
+            except OSError:
+                pass
+        r["lat"] = best
+        return r
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=50) as ex:
+        list(ex.map(measure, cands[:180]))
+    ok = sorted((r for r in cands if r.get("lat", 9.9) < 9), key=lambda r: r["lat"])
+    if not ok:
+        die("no exit relays responded")
+    fps = ",".join("$" + r["fp"] for r in ok[:12])
+    write_config({"ExitNodes": fps})
+
+
+# ── main ────────────────────────────────────────────────────
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        die("usage: tor-tray-helper <start|stop|restart|reload|enable|disable|newnym|apply|fastest>")
+    cmd = sys.argv[1]
+
+    if cmd in ("start", "stop", "restart", "reload"):
+        return systemctl(cmd, SERVICE)
+    if cmd == "enable":
+        return systemctl("enable", "--now", SERVICE)
+    if cmd == "disable":
+        return systemctl("disable", SERVICE)
+    if cmd == "newnym":
+        newnym()
+        return 0
+    if cmd == "fastest":
+        fastest()
+        return 0
+    if cmd == "apply":
+        cfg = {}
+        for arg in sys.argv[2:]:
+            if "=" not in arg:
+                continue
+            k, v = arg.split("=", 1)
+            if k in MANAGED_KEYS:
+                cfg[k] = sanitize(k, v)
+        write_config(cfg)
+        return 0
+    die(f"unknown command: {cmd}")
+
+
+if __name__ == "__main__":
+    sys.exit(main())
