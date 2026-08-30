@@ -3,7 +3,7 @@
 set -euo pipefail
 
 NAME=tor-tray-kde
-VERSION=1.0.0
+VERSION=1.1.0
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST="$ROOT/dist"

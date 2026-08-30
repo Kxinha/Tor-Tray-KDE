@@ -2,7 +2,7 @@
 %global bindir  tor-tray
 
 Name:           %{appname}
-Version:        1.0.0
+Version:        1.1.0
 Release:        1%{?dist}
 Summary:        System-tray controller for the Tor service on KDE
 
@@ -74,5 +74,11 @@ done
 #   systemctl --user enable --now tor-tray
 
 %changelog
+* Sat Aug 30 2026 Gabriel Marques Ferrarezi <110578985+gabrielmf1998@users.noreply.github.com> - 1.1.0-1
+- More controls: entry country, exclude-all-nodes, IPv6, copy exit IP, copy diagnostics, test connection.
+- Per-item tooltips explaining each function.
+- Seven icon styles, nine colour schemes, better per-state animations.
+- Fix connection flapping: use check.torproject.org and keep 'connected' sticky through a single blip.
+
 * Sat Aug 30 2026 Gabriel Marques Ferrarezi <110578985+gabrielmf1998@users.noreply.github.com> - 1.0.0-1
 - First release.

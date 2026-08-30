@@ -6,6 +6,6 @@ app = QApplication(["gen"])
 from tortray import icons
 here = os.path.dirname(__file__)
 for size in (48, 64, 128, 256):
-    pm = icons._render("onion", "connected", 0.0, size)
+    pm = icons._render("onion", "connected", 0.0, "semantic", size)
     pm.save(os.path.join(here, f"tor-tray-{size}.png"))
     print("wrote", f"tor-tray-{size}.png")
