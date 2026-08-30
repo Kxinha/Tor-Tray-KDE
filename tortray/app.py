@@ -104,8 +104,15 @@ class Tray(QSystemTrayIcon):
         self.a_exit = QAction("", m)
         self.a_exit.setEnabled(False)
         m.addAction(self.a_exit)
+        self.a_proxy = QAction("", m)
+        self.a_proxy.setEnabled(False)
+        m.addAction(self.a_proxy)
 
         m.addSeparator()
+        self.a_copyproxy = self._act(
+            m, "Copy Proxy URL",
+            "Copy the SOCKS5 proxy address (e.g. socks5://127.0.0.1:9050).",
+            self._copy_proxy)
         self.a_newnym = self._act(
             m, "New Circuit (New Identity)",
             "Switch to a fresh Tor path and a new exit IP now.",
@@ -361,6 +368,7 @@ class Tray(QSystemTrayIcon):
             self.a_exit.setVisible(True)
         else:
             self.a_exit.setVisible(False)
+        self.a_proxy.setText(f"Proxy: {self.proxy_url()}")
 
         self.a_newnym.setEnabled(self.st.active)
         self.a_test.setEnabled(self.st.active)
@@ -422,6 +430,15 @@ class Tray(QSystemTrayIcon):
         self._probe_countdown = 0
         if self._probe is None and self.st.socks_up:
             self._start_probe()
+
+    def proxy_url(self) -> str:
+        host, port = tor.socks_addr()
+        return f"socks5://{host}:{port}"
+
+    def _copy_proxy(self) -> None:
+        url = self.proxy_url()
+        QApplication.clipboard().setText(url)
+        self.showMessage(APP, f"Copied {url}", QSystemTrayIcon.Information, 2500)
 
     def _copy_ip(self) -> None:
         if self.st.exit_ip:
