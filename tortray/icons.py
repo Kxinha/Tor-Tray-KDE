@@ -84,78 +84,77 @@ def _pen(p: QPainter, color: QColor, width: float) -> None:
 # ── style shapes (draw the mark in `color`) ─────────────────
 
 def _s_onion(p, color, phase):
-    for i, r in enumerate((40, 28, 16)):
+    for i, r in enumerate((46, 32, 18)):
         c = QColor(color)
         c.setAlpha(min(255, color.alpha()) - i * 25)
-        _pen(p, c, 6.5)
+        _pen(p, c, 7)
         p.drawEllipse(QPointF(50, 50), r, r)
     p.setPen(Qt.NoPen)
     p.setBrush(color)
-    p.drawEllipse(QPointF(50, 50), 7.5, 7.5)
+    p.drawEllipse(QPointF(50, 50), 9, 9)
 
 
 def _s_pulse(p, color, phase):
-    _pen(p, color, 6.5)
-    p.drawEllipse(QPointF(50, 50), 30, 30)
+    _pen(p, color, 7)
+    p.drawEllipse(QPointF(50, 50), 37, 37)
     p.setPen(Qt.NoPen)
     p.setBrush(color)
-    p.drawEllipse(QPointF(50, 50), 12, 12)
+    p.drawEllipse(QPointF(50, 50), 15, 15)
 
 
 def _s_shield(p, color, phase):
-    path = QPainterPath(QPointF(50, 10))
-    path.lineTo(84, 24)
-    path.lineTo(84, 54)
-    path.quadTo(84, 82, 50, 92)
-    path.quadTo(16, 82, 16, 54)
-    path.lineTo(16, 24)
+    path = QPainterPath(QPointF(50, 7))
+    path.lineTo(90, 22)
+    path.lineTo(90, 56)
+    path.quadTo(90, 88, 50, 95)
+    path.quadTo(10, 88, 10, 56)
+    path.lineTo(10, 22)
     path.closeSubpath()
-    _pen(p, color, 7)
+    _pen(p, color, 7.5)
     p.drawPath(path)
-    _pen(p, color, 8)
-    p.drawLine(QPointF(38, 52), QPointF(47, 62))
-    p.drawLine(QPointF(47, 62), QPointF(64, 40))
+    _pen(p, color, 9)
+    p.drawLine(QPointF(35, 52), QPointF(46, 65))
+    p.drawLine(QPointF(46, 65), QPointF(68, 36))
 
 
 def _s_lock(p, color, phase):
-    _pen(p, color, 7)
+    _pen(p, color, 7.5)
     # shackle
-    arc = QRectF(34, 20, 32, 34)
-    p.drawArc(arc, 0, 180 * 16)
-    p.drawLine(QPointF(34, 37), QPointF(34, 50))
-    p.drawLine(QPointF(66, 37), QPointF(66, 50))
+    p.drawArc(QRectF(31, 14, 38, 42), 0, 180 * 16)
+    p.drawLine(QPointF(31, 34), QPointF(31, 52))
+    p.drawLine(QPointF(69, 34), QPointF(69, 52))
     # body
     p.setPen(Qt.NoPen)
     p.setBrush(color)
-    p.drawRoundedRect(QRectF(28, 48, 44, 38), 8, 8)
+    p.drawRoundedRect(QRectF(22, 50, 56, 44), 9, 9)
     # keyhole
     hole = QColor(0, 0, 0, 150)
     p.setBrush(hole)
-    p.drawEllipse(QPointF(50, 63), 5, 5)
-    p.drawRoundedRect(QRectF(47.5, 63, 5, 14), 2, 2)
+    p.drawEllipse(QPointF(50, 67), 6, 6)
+    p.drawRoundedRect(QRectF(47, 67, 6, 16), 2.5, 2.5)
 
 
 def _s_globe(p, color, phase):
-    _pen(p, color, 6)
-    p.drawEllipse(QPointF(50, 50), 36, 36)
-    p.drawLine(QPointF(14, 50), QPointF(86, 50))
-    p.drawArc(QRectF(30, 14, 40, 72), 0, 360 * 16)   # vertical meridian
-    p.drawArc(QRectF(14, 30, 72, 40), 0, 360 * 16)   # curved latitude
+    _pen(p, color, 6.5)
+    p.drawEllipse(QPointF(50, 50), 44, 44)
+    p.drawLine(QPointF(6, 50), QPointF(94, 50))
+    p.drawArc(QRectF(24, 6, 52, 88), 0, 360 * 16)   # vertical meridian
+    p.drawArc(QRectF(6, 24, 88, 52), 0, 360 * 16)   # curved latitude
 
 
 def _s_bars(p, color, phase):
     p.setPen(Qt.NoPen)
     p.setBrush(color)
-    for x, h in ((28, 28), (50, 46), (72, 64)):
-        p.drawRoundedRect(QRectF(x - 8, 84 - h, 16, h), 5, 5)
+    for x, h in ((26, 36), (50, 56), (74, 76)):
+        p.drawRoundedRect(QRectF(x - 9, 90 - h, 18, h), 5, 5)
 
 
 def _s_dot(p, color, phase):
-    _pen(p, color, 8)
-    p.drawEllipse(QPointF(50, 50), 34, 34)
+    _pen(p, color, 8.5)
+    p.drawEllipse(QPointF(50, 50), 41, 41)
     p.setPen(Qt.NoPen)
     p.setBrush(color)
-    p.drawEllipse(QPointF(50, 50), 17, 17)
+    p.drawEllipse(QPointF(50, 50), 21, 21)
 
 
 _DRAW = {
@@ -168,7 +167,7 @@ _DRAW = {
 
 def _orbit(p, color, phase):
     """A dot orbiting the mark with a short fading trail — the busy state."""
-    r = 46
+    r = 41
     n = 6
     for k in range(n):
         a = (phase - k * 0.035) * 2 * math.pi
@@ -176,24 +175,24 @@ def _orbit(p, color, phase):
         c.setAlpha(int(220 * (1 - k / n)))
         p.setPen(Qt.NoPen)
         p.setBrush(c)
-        rad = 6.5 * (1 - k / (n * 1.6))
+        rad = 7.5 * (1 - k / (n * 1.6))
         p.drawEllipse(QPointF(50 + r * math.cos(a), 50 + r * math.sin(a)), rad, rad)
 
 
 def _emanate(p, color, phase):
     """A ring growing outward and fading — the healthy connected pulse."""
     t = phase
-    rr = 30 + 22 * t
+    rr = 34 + 13 * t
     c = QColor(color)
     c.setAlpha(int(130 * (1 - t)))
-    _pen(p, c, 4)
+    _pen(p, c, 5)
     p.drawEllipse(QPointF(50, 50), rr, rr)
 
 
 def _corner_dot(p, color):
     p.setPen(QPen(QColor(0, 0, 0, 160), 3))
     p.setBrush(color)
-    p.drawEllipse(QPointF(78, 78), 13, 13)
+    p.drawEllipse(QPointF(77, 77), 14, 14)
 
 
 # ── compose ─────────────────────────────────────────────────
