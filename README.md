@@ -18,33 +18,33 @@ one step.
 Detects your distro and installs the right package:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/gabrielmf1998/Tor-Tray-KDE/main/install-online.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Kxinha/Tor-Tray-KDE/main/install-online.sh | sh
 ```
 
 ### Fedora / RHEL / derivatives
 
 ```sh
-sudo dnf install -y https://github.com/gabrielmf1998/Tor-Tray-KDE/releases/latest/download/tor-tray-kde.rpm
+sudo dnf install -y https://github.com/Kxinha/Tor-Tray-KDE/releases/latest/download/tor-tray-kde.rpm
 ```
 
 ### Debian / Ubuntu / derivatives
 
 ```sh
-curl -fL -o tor-tray-kde.deb https://github.com/gabrielmf1998/Tor-Tray-KDE/releases/latest/download/tor-tray-kde.deb
+curl -fL -o tor-tray-kde.deb https://github.com/Kxinha/Tor-Tray-KDE/releases/latest/download/tor-tray-kde.deb
 sudo apt install -y ./tor-tray-kde.deb
 ```
 
 ### Arch / derivatives
 
 ```sh
-curl -fL -o tor-tray-kde.pkg.tar.zst https://github.com/gabrielmf1998/Tor-Tray-KDE/releases/latest/download/tor-tray-kde.pkg.tar.zst
+curl -fL -o tor-tray-kde.pkg.tar.zst https://github.com/Kxinha/Tor-Tray-KDE/releases/latest/download/tor-tray-kde.pkg.tar.zst
 sudo pacman -U tor-tray-kde.pkg.tar.zst
 ```
 
 ### AppImage (portable)
 
 ```sh
-curl -fL -o tor-tray.AppImage https://github.com/gabrielmf1998/Tor-Tray-KDE/releases/latest/download/Tor-Tray-KDE-x86_64.AppImage
+curl -fL -o tor-tray.AppImage https://github.com/Kxinha/Tor-Tray-KDE/releases/latest/download/Tor-Tray-KDE-x86_64.AppImage
 chmod +x tor-tray.AppImage
 ./tor-tray.AppImage
 ```

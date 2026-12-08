@@ -7,7 +7,7 @@ Release:        1%{?dist}
 Summary:        System-tray controller for the Tor service on KDE
 
 License:        MIT
-URL:            https://github.com/gabrielmf1998/Tor-Tray-KDE
+URL:            https://github.com/Kxinha/Tor-Tray-KDE
 Source0:        %{name}-%{version}.tar.gz
 
 BuildArch:      noarch

@@ -3,10 +3,10 @@
 # package from the latest GitHub release; the package pulls in Tor. Unknown
 # distros fall back to the AppImage.
 #
-#   curl -fsSL https://raw.githubusercontent.com/gabrielmf1998/Tor-Tray-KDE/main/install-online.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/Kxinha/Tor-Tray-KDE/main/install-online.sh | sh
 set -eu
 
-BASE="https://github.com/gabrielmf1998/Tor-Tray-KDE/releases/latest/download"
+BASE="https://github.com/Kxinha/Tor-Tray-KDE/releases/latest/download"
 info() { printf '\033[1m==>\033[0m %s\n' "$*"; }
 err()  { printf 'error: %s\n' "$*" >&2; exit 1; }
 
