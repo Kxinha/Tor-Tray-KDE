@@ -9,7 +9,7 @@ BIN=tor-tray
 VERSION=1.2.1
 RELEASE=1
 MAINT="Gabriel Marques Ferrarezi <110578985+gabrielmf1998@users.noreply.github.com>"
-URL="https://github.com/gabrielmf1998/Tor-Tray-KDE"
+URL="https://github.com/Kxinha/Tor-Tray-KDE"
 POLICY=io.github.gabrielmf1998.tortray.policy
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
