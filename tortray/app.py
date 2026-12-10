@@ -17,7 +17,7 @@ from PySide6.QtGui import QAction, QActionGroup, QCursor
 from PySide6.QtWidgets import (QApplication, QInputDialog, QMenu, QMessageBox,
                                QSystemTrayIcon)
 
-from . import icons, tor
+from . import __version__, icons, selfupdate, tor, updater
 
 APP = "Tor Tray"
 
@@ -57,6 +57,12 @@ class Tray(QSystemTrayIcon):
         self._probe_countdown = 0
         self._notify_probe = False
 
+        # off by default: the check is a request that does not go through Tor
+        self.updater = updater.Updater(
+            self, name=APP, package="tor-tray-kde", launcher="/usr/bin/tor-tray",
+            version=__version__, github="Kxinha/Tor-Tray-KDE",
+            gitlab="kxinha/Tor-Tray-KDE", tray=self, auto=False,
+            overwrite="*tor-tray*,*tortray*")
         self._build_menu()
         self.activated.connect(self._on_activated)
 
@@ -276,6 +282,7 @@ class Tray(QSystemTrayIcon):
         self._act(m, "Copy Diagnostics",
                   "Copy status and settings to the clipboard for troubleshooting.",
                   self._copy_diag)
+        self.updater.add_to(m)
         self._act(m, "About", "What this app is.", self._about)
         self._act(m, "Quit", "Close the tray icon.", QApplication.quit)
 
@@ -497,7 +504,7 @@ class Tray(QSystemTrayIcon):
         box.setWindowTitle(APP)
         box.setIcon(QMessageBox.Information)
         box.setText(
-            "<b>Tor Tray</b><br>"
+            f"<b>Tor Tray {__version__}</b><br>"
             "A tray-only controller for the Tor service on KDE.<br><br>"
             "It reads the running service and your torrc and lets you change the "
             "exit / entry country, circuit lifetime, exit / exclude nodes, strict "
@@ -516,4 +523,6 @@ def main() -> int:
         return 1
     tray = Tray()
     tray.show()
-    return app.exec()
+    code = app.exec()
+    selfupdate.restart_if_wanted()
+    return code

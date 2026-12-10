@@ -80,6 +80,9 @@ Then launch **Tor Tray** from the application menu, or run `tor-tray`.
 - **Exclude Exit Nodes / Exclude Nodes** — `ExcludeExitNodes` and `ExcludeNodes`.
 - **Strict Nodes** — `StrictNodes` toggle. **Use IPv6** — `ClientUseIPv6`.
 - **Appearance** — seven icon styles and nine colour schemes.
+- **Check for updates** — downloads the new version, checks its SHA256, installs
+  it and restarts the tray. *Check for updates every day* is off at first,
+  because that request does not go through Tor.
 - **Copy Exit IP**, **Copy Diagnostics**, **Launch tray at login**.
 
 ## How it works
