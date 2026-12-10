@@ -6,7 +6,7 @@ set -euo pipefail
 
 NAME=tor-tray-kde
 BIN=tor-tray
-VERSION=1.2.1
+VERSION=1.3.0
 RELEASE=1
 MAINT="Gabriel Marques Ferrarezi <110578985+gabrielmf1998@users.noreply.github.com>"
 URL="https://github.com/Kxinha/Tor-Tray-KDE"
@@ -18,7 +18,7 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
 
-mkdir -p "$DIST"
+rm -rf "$DIST"; mkdir -p "$DIST"
 
 # Lay the install tree the same way every package does.
 stage_tree() {
@@ -69,7 +69,7 @@ Maintainer: $MAINT
 Section: net
 Priority: optional
 Homepage: $URL
-Depends: python3, python3-pyside6, tor, polkit | policykit-1, curl
+Depends: python3, python3-pyside6.qtwidgets, python3-pyside6.qtnetwork, tor, polkitd | policykit-1, curl
 Description: System-tray controller for the Tor service on KDE
  A tray-only controller for the Tor service. Change the exit/entry country,
  circuit lifetime, exit/exclude nodes, strict nodes, IPv6 and stream timeout,
@@ -166,5 +166,10 @@ fi
 
 # ── checksums ───────────────────────────────────────────────
 ( cd "$DIST" && sha256sum ./*.rpm ./*.deb ./*.pkg.tar.zst ./*.AppImage > SHA256SUMS 2>/dev/null || true )
+# the names install-online.sh asks for never change
+( cd "$DIST" && cp "$NAME-$VERSION"-*.rpm "$NAME.rpm" && cp "${NAME}_$VERSION"-*.deb "$NAME.deb" &&
+  cp "$NAME-$VERSION"-*.pkg.tar.zst "$NAME.pkg.tar.zst" &&
+  rm "$NAME-$VERSION"-* "${NAME}_$VERSION"-* &&
+  sha256sum "$NAME".* ./*.AppImage > SHA256SUMS )
 say "done. Artifacts in dist/:"
 ls -1sh "$DIST"

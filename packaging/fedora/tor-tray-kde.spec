@@ -2,7 +2,7 @@
 %global bindir  tor-tray
 
 Name:           %{appname}
-Version:        1.2.1
+Version:        1.3.0
 Release:        1%{?dist}
 Summary:        System-tray controller for the Tor service on KDE
 
@@ -74,6 +74,9 @@ done
 #   systemctl --user enable --now tor-tray
 
 %changelog
+* Thu Dec 10 2026 Gabriel Marques Ferrarezi <110578985+gabrielmf1998@users.noreply.github.com> - 1.3.0-1
+- Check for updates in the menu: downloads, checks and installs the new version.
+
 * Sat Aug 30 2026 Gabriel Marques Ferrarezi <110578985+gabrielmf1998@users.noreply.github.com> - 1.2.1-1
 - Enlarge the tray icon so it matches the size of other tray icons.
 
