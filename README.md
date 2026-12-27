@@ -119,4 +119,6 @@ A recovery copy of the previous `torrc` is kept at `/etc/tor/torrc.bak-tortray`.
 
 ## License
 
-MIT.
+[GPL-3.0-or-later](LICENSE). Copyright (C) 2026 Kxinha.
+
+You can use, change and share this project. If you share it, changed or not, the source code has to stay open under the same license, and the credit to Kxinha with the link to this repository has to stay. That credit is an additional term under section 7(b) of the GPL, written at the end of [LICENSE](LICENSE).

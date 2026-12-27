@@ -6,7 +6,7 @@ Version:        1.3.0
 Release:        1%{?dist}
 Summary:        System-tray controller for the Tor service on KDE
 
-License:        MIT
+License:        GPL-3.0-or-later
 URL:            https://github.com/Kxinha/Tor-Tray-KDE
 Source0:        %{name}-%{version}.tar.gz
 

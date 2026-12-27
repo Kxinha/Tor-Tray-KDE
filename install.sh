@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
 # Local install without a package manager. Installs to /usr (needs root for the
 # helper and the polkit policy). For Fedora, prefer the RPM in dist/.
 set -euo pipefail

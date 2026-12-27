@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Looks for a new release, offers it and installs it.
 
 The check is one plain request to the release page on GitHub (GitLab when that

@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
 # Tor Tray — online installer. Detects the distro and installs the matching
 # package from the latest GitHub release; the package pulls in Tor. Unknown
 # distros fall back to the AppImage.
